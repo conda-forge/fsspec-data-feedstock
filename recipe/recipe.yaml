@@ -1,6 +1,6 @@
 context:
   name: fsspec-data
-  version: "0.10.0"
+  version: "0.11.0"
 
 package:
   name: ${{ name }}
@@ -8,7 +8,7 @@ package:
 
 source:
   url: https://pypi.org/packages/source/f/fsspec-data/fsspec_data-${{ version }}.tar.gz
-  sha256: 2d135c019ab732679a96e3dad1553a1840e1a2a6d109e6f31f4a9ebbcae75141
+  sha256: 0d4e5c5f0bdf5962d7047814a462c0aaa2de18f45a2d3b32f656d1d332e3e4a0
 
 build:
   number: 0
