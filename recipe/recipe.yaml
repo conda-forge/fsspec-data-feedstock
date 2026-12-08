@@ -34,6 +34,7 @@ requirements:
         - cross-python_${{ target_platform }}
         - crossenv
     - ${{ compiler("c") }}
+    - ${{ compiler("cxx") }}
     - ${{ stdlib("c") }}
     - ${{ compiler("rust") }}
     - cargo-bundle-licenses
