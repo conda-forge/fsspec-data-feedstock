@@ -1,75 +1,141 @@
 context:
-  name: fsspec-data
-  version: "0.12.0"
+  version: "0.15.0"
+  fsspec_rs_version: ">=0.6.0,<0.7"
 
-package:
-  name: ${{ name }}
+recipe:
+  name: fsspec-data
   version: ${{ version }}
 
 source:
   url: https://pypi.org/packages/source/f/fsspec-data/fsspec_data-${{ version }}.tar.gz
-  sha256: 72b3a848fbc8dc18e4e2e675100a33652d22ffaeb5b9fefb34120452fc465650
+  sha256: 3eb65b738be0019c0d2485b3f8d620ac7b5c85a2a2be6653a6c81a5a4dee558a
+  patches:
+    # Resolve the installed C library and header from the conda prefix.
+    - conda-prefix.patch
 
 build:
   number: 0
-  python:
-    version_independent: true
-  script:
-    - if: unix
-      then:
-        - export PYO3_PYTHON="$PYTHON"
-        - export RUSTFLAGS=""
-      else:
-        - set "PYO3_PYTHON=%PYTHON%"
-        - set "RUSTFLAGS="
-    - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
-    - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
-  skip: (is_abi3 and not is_python_min) or target_platform == "osx-arm64" or target_platform == "linux-aarch64"
+  skip: target_platform == "osx-arm64" or target_platform == "linux-aarch64"
 
-requirements:
-  build:
-    - if: build_platform != target_platform
-      then:
-        - python
-        - cross-python_${{ target_platform }}
-        - crossenv
-    - ${{ compiler("c") }}
-    - ${{ compiler("cxx") }}
-    - ${{ stdlib("c") }}
-    - ${{ compiler("rust") }}
-    - cargo-bundle-licenses
-  host:
-    - python
-    - pip
-    - hatchling
-    - hatch-rs >=0.6.1
-    - if: is_abi3
-      then:
-        - python-abi3
-  run:
-    - python
-    - fsspec
-    - pyarrow
+outputs:
+  - package:
+      name: libfsspec-data
+    build:
+      script: build-lib
+    requirements:
+      build:
+        - ${{ compiler("c") }}
+        - ${{ compiler("cxx") }}
+        - ${{ stdlib("c") }}
+        - ${{ compiler("rust") }}
+        - cargo-bundle-licenses
+      host:
+        - libfsspec ${{ fsspec_rs_version }}
+      run:
+        # The public header includes Arrow's C ABI definitions.
+        - libarrow
+      run_exports:
+        - ${{ pin_subpackage("libfsspec-data", upper_bound="x.x") }}
+    tests:
+      - package_contents:
+          include:
+            - fsspec_data.h
+          lib:
+            - fsspec_data
+      - script:
+          - if: win
+            then:
+              - cl /nologo /I"%LIBRARY_INC%" test-lib.c /link /LIBPATH:"%LIBRARY_LIB%" fsspec_data.lib
+              - test-lib.exe
+            else:
+              - $CC test-lib.c -I"$PREFIX/include" -L"$PREFIX/lib" -Wl,-rpath,"$PREFIX/lib" -lfsspec_data -o test-lib
+              - ./test-lib
+        files:
+          recipe:
+            - test-lib.c
+        requirements:
+          build:
+            - ${{ compiler("c") }}
+            - ${{ stdlib("c") }}
+    about:
+      summary: C library for the fsspec-data registry and Arrow interchange
 
-tests:
-  - python:
-      imports:
-        - fsspec_data
-        - fsspec_data.fsspec_data
-      pip_check: true
-      python_version:
-        - ${{ python_min }}.*
-        - "*"
-  - if: is_abi3
-    then:
+  - package:
+      name: fsspec-data
+    build:
+      python:
+        version_independent: true
       script:
-        - if: win
-          then: abi3audit %SP_DIR%\fsspec_data\fsspec_data.pyd -s -v --assume-minimum-abi3 ${{ python_min }}
-          else:
-            - abi3audit $SP_DIR/fsspec_data/fsspec_data.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
-      requirements:
-        run:
-          - abi3audit
+        env:
+          HATCH_RS_LIBRARY_SOURCE: external
+        content:
+          - if: unix
+            then:
+              - export PYO3_PYTHON="$PYTHON"
+              - export RUSTFLAGS=""
+            else:
+              - set "PYO3_PYTHON=%PYTHON%"
+              - set "RUSTFLAGS="
+          - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+          - ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+          - if: osx
+            then: install_name_tool -id @loader_path/fsspec_data.abi3.so "$SP_DIR/fsspec_data/fsspec_data.abi3.so"
+      skip: is_abi3 and not is_python_min
+    requirements:
+      build:
+        - if: build_platform != target_platform
+          then:
+            - python ${{ python_min }}.*
+            - cross-python_${{ target_platform }}
+            - crossenv
+            - hatchling
+            - hatch-rs >=0.6.1
+        - ${{ compiler("c") }}
+        - ${{ compiler("cxx") }}
+        - ${{ stdlib("c") }}
+        - ${{ compiler("rust") }}
+        - cargo-bundle-licenses
+      host:
+        - ${{ pin_subpackage("libfsspec-data", exact=True) }}
+        - libfsspec ${{ fsspec_rs_version }}
+        - if: osx
+          then: libiconv
+        - python
+        - pip
+        - hatchling
+        - hatch-rs >=0.6.1
+        - if: is_abi3
+          then:
+            - python-abi3
+      run:
+        - ${{ pin_subpackage("libfsspec-data", exact=True) }}
+        - python
+        - fsspec
+        - fsspec-rs ${{ fsspec_rs_version }}
+        - pyarrow
+    tests:
+      - python:
+          imports:
+            - fsspec_data
+            - fsspec_data.fsspec_data
+          pip_check: true
+          python_version:
+            - ${{ python_min }}.*
+            - "*"
+      - script:
+          - python test-prefix.py
+        files:
+          recipe:
+            - test-prefix.py
+      - if: is_abi3
+        then:
+          script:
+            - if: win
+              then: abi3audit %SP_DIR%\fsspec_data\fsspec_data.pyd -s -v --assume-minimum-abi3 ${{ python_min }}
+              else: abi3audit $SP_DIR/fsspec_data/fsspec_data.abi3.so -s -v --assume-minimum-abi3 ${{ python_min }}
+          requirements:
+            run:
+              - abi3audit
 
 about:
   homepage: https://github.com/1kbgz/fsspec-data
@@ -81,5 +147,6 @@ about:
     - THIRDPARTY.yml
 
 extra:
+  feedstock-name: fsspec-data
   recipe-maintainers:
     - timkpaine
